@@ -61,25 +61,11 @@ def INIT_BUF_AND_BIND(
 ):
     BUF_PREFIX = device.create_buffer(size=CONF.NUM_BBOX_SLOT * CONF.T_MOMENT, usage=wgpu.BufferUsage.STORAGE)
     
-    # 复用内存
-    VIEWS_SCAN_KPLUS = [] # (base, len)
-    for m in range(1, CONF.NUM_SCAN_LV + 1):
-        BASE = CONF.BASE_BBOX_CAND
-        (    
-            CONF.REMAIN_BBOX_CAND,
-            CONF.BASE_BBOX_CAND,
-            LEN
-        
-        ) = HELPER.CALC_MEM_ALLOC(
-            "BUF_BBOX_CAND",
-            f"level {m - 1} BUF_SCAN_KPLUS",
-            CONF.REMAIN_BBOX_CAND,
-            CONF.BASE_BBOX_CAND,
-            
-            math.ceil(CONF.NUM_BBOX_SLOT / 256 ** m) * CONF.T_MOMENT
-        )
-        
-        VIEWS_SCAN_KPLUS.append((BASE, LEN)) # 绑定时，BUF_SCAN_K在列表中的位置是k-1
+    # 复用内存：KPLUS 视图直接查池表（列表中第 k-1 项即 k 层的 BUF_SCAN_K）
+    VIEWS_SCAN_KPLUS = [
+        CONF.VIEW_BBOX_POOL[f"BUF_SCAN_KPLUS_{m}"]
+        for m in range(1, CONF.NUM_SCAN_LV + 1)
+    ]
     
     
     # 初始化BINDS

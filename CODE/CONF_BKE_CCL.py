@@ -15,36 +15,9 @@ def INIT_BUF_AND_BIND(
     BUF_BBOX_SLOTS = device.create_buffer(size=CONF.NUM_BBOX_SLOT * CONF.T_SCALAR, usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_DST)
     
     CONF.FREE_BBOX_CAND = BUF_BBOX_CAND
-    # 复用内存
-    BASE_SLOT_2_BBOX = CONF.BASE_BBOX_CAND
-    (
-        CONF.REMAIN_BBOX_CAND,
-        CONF.BASE_BBOX_CAND,
-        LEN_SLOT_2_BBOX
-        
-    ) = HELPER.CALC_MEM_ALLOC(
-        "BUF_BBOX_CAND",
-        "BUF_SLOT_2_BBOX",
-        CONF.REMAIN_BBOX_CAND,
-        CONF.BASE_BBOX_CAND,
-        
-        CONF.NUM_BBOX_SLOT * CONF.T_SCALAR
-    )
-    
-    BASE_SCAN_TASKS = CONF.BASE_BBOX_CAND
-    (
-        CONF.REMAIN_BBOX_CAND,
-        CONF.BASE_BBOX_CAND,
-        LEN_SCAN_TASKS
-        
-    ) = HELPER.CALC_MEM_ALLOC(
-        "BUF_BBOX_CAND",
-        "BUF_SCAN_TASKS",
-        CONF.REMAIN_BBOX_CAND,
-        CONF.BASE_BBOX_CAND,
-        
-        CONF.NUM_SCAN_LV * CONF.T_VEC2
-    )
+    # 复用内存：池内偏移由 SHARE_CONF 统一给出（不再各自重算尺寸）
+    BASE_SLOT_2_BBOX, LEN_SLOT_2_BBOX = CONF.VIEW_BBOX_POOL["BUF_SLOT_2_BBOX"]
+    BASE_SCAN_TASKS, LEN_SCAN_TASKS = CONF.VIEW_BBOX_POOL["BUF_SCAN_TASKS"]
     
     # 初始化BINDS
     BINDS_1 = {
