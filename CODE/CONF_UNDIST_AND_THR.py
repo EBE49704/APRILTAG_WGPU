@@ -26,6 +26,9 @@ def GET_UNDIST_MAP(PATH_CONF, W, H):
     IS_FISH = CONF.get("IS_FISH", False)
     IS_FLIPLR = CONF.get("IS_FLIPLR", False)  # 此标志代表标定数据是否来自镜像图像
 
+    print("[CONF_UNDIST_AND_THR] 传入了标定文件，命令行参数的IS_FLIPLR将被忽略，以标定文件为准")
+    print(f"[CONF_UNDIST_AND_THR] IS_FLIPLR: {IS_FLIPLR}")
+
     CALIB_W, CALIB_H = CONF["W"], CONF["H"]
     K = np.array(CONF["K"], dtype=np.float64).reshape(3, 3)
     NEW_K = np.array(CONF["NEW_K"], dtype=np.float64).reshape(3, 3)

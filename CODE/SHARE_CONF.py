@@ -94,12 +94,12 @@ class CLS_CONFS:
         )
         
         self.BUF_CT = device.create_buffer(
-            size=192,
+            size=6 * self.ALIGNMENT,
             usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_DST
         )
         
         self.BUF_CT_SAVE = device.create_buffer(
-            size=64,
+            size=2 * self.ALIGNMENT,
             usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC
         )
         
