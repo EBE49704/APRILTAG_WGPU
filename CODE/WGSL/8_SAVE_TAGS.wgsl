@@ -28,7 +28,7 @@ struct T_TAG {
 
 @group(0) @binding(0) var<uniform> params: T_PARAMS;
 @group(0) @binding(1) var<storage, read_write> CT_TAGS: atomic<u32>;
-@group(0) @binding(2) var<storage, read_write> CT_TASKS: u32; // 主机侧执行了多少次循环, 更新在4_GEN_CAND_CORNER.wgsl，使用前先减1
+@group(0) @binding(2) var<storage, read_write> LAYER0_ID: u32;
 @group(0) @binding(3) var<storage, read_write> NUM_BBOXS: u32;
 @group(0) @binding(4) var<storage, read_write> BUF_BBOX_META: array<T_BBOX>;
 @group(0) @binding(5) var<storage, read_write> BUF_DETECTED_TAGS: array<T_TAG>;
@@ -50,7 +50,7 @@ fn SAVE_TAGS(
     }
 
     let NUM_STAG_LAYERS = extractBits(params.CONFIG.x, 0u, 31u);
-    let IMGIDX = ((CT_TASKS - 1u) * NUM_STAG_LAYERS) + extractBits(META.IMGIDX.x, 0u, 31u);
+    let IMGIDX = LAYER0_ID + extractBits(META.IMGIDX.x, 0u, 31u);
 
     BUF_DETECTED_TAGS[atomicAdd(&CT_TAGS, 1u)] = T_TAG(
         vec2u(IMGIDX, META.IMGIDX.y),

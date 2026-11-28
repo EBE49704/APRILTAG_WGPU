@@ -4,6 +4,7 @@ import itertools
 import queue
 import threading
 import wgpu
+import struct
 
 lib = C.CDLL("libturbojpeg.dll")
 
@@ -39,7 +40,7 @@ def INIT_STAG(device, W, H, LINESIZE, NUM_LAYERS, NUM_SLOTS):
             mapped_at_creation=True
         )
         
-        MEM_VIEW = BUF._experimental_get_mapped_range(0, BUF.size) # ◊¢“‚£¨“¿¿µ µ—È∑Ω∑® µœ÷¡„øΩ±¥
+        MEM_VIEW = BUF._experimental_get_mapped_range(0, BUF.size) # Ê≥®ÊÑèÔºå‰æùËµñÂÆûÈ™åÊñπÊ≥ïÂÆûÁé∞Èõ∂Êã∑Ë¥ù
         STAG_BUFS.append([BUF, MEM_VIEW])
         STAG_SLOTS.put(ID)
     
@@ -51,7 +52,7 @@ def THREAD_DMUX(
     STAG_BUFS, STAG_SLOTS,
     TASK_DEC, DEC_THREADS, TASK_GPU_UPLOAD
 ):
-    # ∆Ù∂Ø1∏ˆdemuxœﬂ≥Ã
+    # ÂêØÂä®1‰∏™demuxÁ∫øÁ®ã
     CYCLE = itertools.cycle(range(NUM_LAYERS))
     STAG_ID = None
     
@@ -63,7 +64,7 @@ def THREAD_DMUX(
         
         TASK_DEC.put((PAK_IDX, PAK, STAG_ID))
     
-    #  ’Œ≤
+    # Êî∂Â∞æ
     for _ in DEC_THREADS:
         TASK_DEC.put(None)
     
@@ -72,25 +73,27 @@ def THREAD_DMUX(
     
     CNTR.close()
     
-    # Ã·ΩªŒ¥ÃÓ¬˙µƒª∫≥Â«¯
-    if PAK_IDX >= 0 and (PAK_IDX + 1) % NUM_LAYERS > 0:
-        STAG_BUF = STAG_BUFS[STAG_ID][0]
+    # Êèê‰∫§Êú™Â°´Êª°ÁöÑÁºìÂÜ≤Âå∫
+    REMAIN = (PAK_IDX + 1) % NUM_LAYERS
+    if PAK_IDX >= 0 and REMAIN > 0:
+        STAG_BUF, STAG_MV = STAG_BUFS[STAG_ID]
         
-        STAG_BUF.unmap() # ¥À ±…œ¥´ ˝æ›
+        U32.pack_into(STAG_MV, 0, PAK_IDX - REMAIN)  # ÂÜôÂÖ•layer0ÁöÑPAKIDX
+        STAG_BUF.unmap() # Ê≠§Êó∂‰∏ä‰º†Êï∞ÊçÆ
         STAG_BUFS[STAG_ID][1] = None
         TASK_GPU_UPLOAD.put(STAG_ID)
     
     TASK_GPU_UPLOAD.put(None)
     print("[THREAD_DMUX] Done. Frame count:", PAK_IDX)
 
-
+U32 = struct.Struct("<I")
 def THREAD_DEC(
     W, H, LINESIZE, NUM_LAYERS,
     TASK_DEC, TASK_GPU_UPLOAD,
     STAG_BUFS, STAG_REMAIN,
     
 ):  
-    # ∆Ù∂ØNUM_WORKERS∏ˆœﬂ≥Ã
+    # ÂêØÂä®NUM_WORKERS‰∏™Á∫øÁ®ã
     hnd = lib.tjInitDecompress()
     
     while True:
@@ -105,18 +108,19 @@ def THREAD_DEC(
         if JPG_LEN:
             JPG_PTR = C.cast(PAK.buffer_ptr, C.POINTER(C.c_ubyte))
             
-            OFFSET = (H * LINESIZE) * (PAK_IDX % NUM_LAYERS) # »°ƒ£≤Ÿ◊˜ πµ√layerÀ˜“˝À≥–Ú”Î÷°µƒ ±º‰À≥–Úœ‡Õ¨
+            OFFSET = (H * LINESIZE) * (PAK_IDX % NUM_LAYERS) # ÂèñÊ®°Êìç‰Ωú‰ΩøÂæólayerÁ¥¢ÂºïÈ°∫Â∫è‰∏éÂ∏ßÁöÑÊó∂Èó¥È°∫Â∫èÁõ∏Âêå
             IMG_BUF = (C.c_ubyte * (H * LINESIZE)).from_buffer(STAG_MV, OFFSET)
             
             ret = lib.tjDecompress2(hnd, JPG_PTR, JPG_LEN, IMG_BUF, W, LINESIZE, H, 6, 0) # TJPF_GRAY
             if ret < 0:
-                print(f"JPEG decode error, PAK_IDX: {PAK_IDX}") # ºŸ…Ëgpu buffer≥ı ºªØŒ™0£¨Ω‚¬Î ß∞‹ ”◊˜∫⁄∆¡
+                print(f"JPEG decode error, PAK_IDX: {PAK_IDX}") # ÂÅáËÆægpu bufferÂàùÂßãÂåñ‰∏∫0ÔºåËß£Á†ÅÂ§±Ë¥•ËßÜ‰ΩúÈªëÂ±è
                 #ctypes.memset(IMG_BUF, 0, H*LINESIZE)
             
             del IMG_BUF
         
         if next(STAG_REMAIN[STAG_ID]) == 0:
-            STAG_BUF.unmap() # ¥À ±…œ¥´ ˝æ›
+            U32.pack_into(STAG_MV, 0, PAK_IDX - NUM_LAYERS + 1)  # Ê≥®ÊÑèÔºåÂç†Áî®layer0ÁöÑ4‰∏™ÂÉèÁ¥†ÔºåÂÜôÂÖ•layer0ÁöÑPAKIDX
+            STAG_BUF.unmap() # Ê≠§Êó∂‰∏ä‰º†Êï∞ÊçÆ
             STAG_BUFS[STAG_ID][1] = None
             
             TASK_GPU_UPLOAD.put(STAG_ID)
@@ -125,7 +129,7 @@ def THREAD_DEC(
 
 
 def THREAD_GPU_RECYCLE(STAG_BUFS, STAG_SLOTS, TASK_GPU_RECYCLE):
-    # 1∏ˆœﬂ≥Ã
+    # 1‰∏™Á∫øÁ®ã
     while True:
         TASK = TASK_GPU_RECYCLE.get()
         if TASK is None:
@@ -150,7 +154,7 @@ def INIT_THREAD(
     
     STAG_BUFS, STAG_SLOTS, TEX_STAG = INIT_STAG(device, W, H, LINESIZE, NUM_STAG_LAYERS, NUM_STAG_SLOTS)
     STAG_REMAIN = [
-        itertools.cycle(range(NUM_STAG_LAYERS - 1, -1, -1)) # ◊¢“‚£¨“¿¿µcpython itertools gilÃÿ–‘ µœ÷‘≠◊”≤Ÿ◊˜
+        itertools.cycle(range(NUM_STAG_LAYERS - 1, -1, -1)) # Ê≥®ÊÑèÔºå‰æùËµñcpython itertools gilÁâπÊÄßÂÆûÁé∞ÂéüÂ≠êÊìç‰Ωú
         for _ in range(NUM_STAG_SLOTS)
     ]
     

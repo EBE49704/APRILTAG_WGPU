@@ -12,7 +12,6 @@ PIPE_CONF = {
         4, # BUF_PREFIX
         5, # BUF_TOP10_CAND
         8, # DISPATCH_B：为 BITONIC_SORT 写任务数
-        9, # CT_DETECT_TASK
     ],
     
     "DETECT_CORNER": [
@@ -71,7 +70,6 @@ def INIT_BUF_AND_BIND(
         
         7: {"buffer": CONF.BUF_DISPATCH_A, "offset": 0, "size": CONF.BUF_DISPATCH_A.size},
         8: {"buffer": CONF.BUF_DISPATCH_B, "offset": 0, "size": CONF.BUF_DISPATCH_B.size},
-        9: {"buffer": CONF.BUF_CT_SAVE, "offset": CONF.BASE_CT_DETECT_TASK, "size": 4}
         
         # 9: {"buffer": CONF.FREE_LABEL, "offset": BASE_CORNER_DEBUG, "size": LEN_CORNER_DEBUG},
     }

@@ -20,7 +20,6 @@ struct T_BBOX {
 
 @group(0) @binding(7) var<storage, read_write> DISPATCH_A: vec3u;
 @group(0) @binding(8) var<storage, read_write> DISPATCH_B: vec3u;
-@group(0) @binding(9) var<storage, read_write> CT_DETECT_TASK: u32; // 用于8_SAVE_TAGS.wgsl
 // @group(0) @binding(9) var<storage, read_write> BUF_CORNER_DEBUG: array<f32>;
 
 fn GET_PREFIX_PREV_XY(SLOT_IDX: u32) -> vec2u {
@@ -90,7 +89,6 @@ fn INIT_CAND_BUF(@builtin(global_invocation_id) gid: vec3u) {
 
     if (gid.x == 0u) {
         DISPATCH_B.x = NUM_BBOXS; // BUF_B
-        CT_DETECT_TASK += 1u;
     }
 
     if (BBOX_ID >= NUM_BBOXS) {
