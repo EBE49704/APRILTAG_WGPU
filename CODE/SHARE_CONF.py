@@ -24,7 +24,7 @@ class CLS_CONFS:
         self.BASE_CT_LEVEL = self.ALIGNMENT * 3
         self.BASE_MAX_LEVEL = self.ALIGNMENT * 4
         self.BASE_CT_BBOX_CAND = self.ALIGNMENT * 5
-        self.BASE_LAYER0_ID = 0
+        self.BASE_BATCHBASE = 0
         self.BASE_CT_DETECTED_TAG = self.ALIGNMENT
         
         # 计算尺寸

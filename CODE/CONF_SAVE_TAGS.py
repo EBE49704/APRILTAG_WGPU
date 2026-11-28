@@ -15,9 +15,8 @@ def INIT_BUF_AND_BIND(
     )
     
     BINDS = {
-        0: {"buffer": CONF.BUF_PARAMS, "offset": 0, "size": CONF.BUF_PARAMS.size},
         1: {"buffer": CONF.BUF_CT_SAVE, "offset": CONF.BASE_CT_DETECTED_TAG, "size": 4},
-        2: {"buffer": CONF.BUF_CT_SAVE, "offset": CONF.BASE_LAYER0_ID, "size": 4},
+        2: {"buffer": CONF.BUF_CT_SAVE, "offset": CONF.BASE_BATCHBASE, "size": 4},
         3: {"buffer": CONF.BUF_CT, "offset": CONF.BASE_CT_BBOX, "size": 4},
         4: {"buffer": BUF_BBOX_META, "offset": 0, "size": BUF_BBOX_META.size},
         5: {"buffer": BUF_DETECTED_TAGS, "offset": 0, "size": BUF_DETECTED_TAGS.size},
@@ -33,7 +32,7 @@ def INIT_PIPE_AND_BG(device, BINDS):
     MOD = device.create_shader_module(code=CODE)
     
     PIPE_CONF = {
-        "SAVE_TAGS": [0, 1, 2, 3, 4, 5]
+        "SAVE_TAGS": [1, 2, 3, 4, 5]
     }
     
     PIPES, BGS = HELPER.AUTO_PIPES(device, MOD, BINDS, PIPE_CONF)

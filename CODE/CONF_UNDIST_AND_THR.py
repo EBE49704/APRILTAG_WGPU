@@ -119,7 +119,7 @@ def INIT_BUF_AND_BIND(
         8: TEX_TILE2x2.create_view(dimension="2d-array"),
         9: TEX_TILE2x2.create_view(dimension="2d-array"),
         10: TEX_PACKS.create_view(dimension="2d-array"),
-        11: {"buffer": CONF.BUF_CT_SAVE, "offset": CONF.BASE_LAYER0_ID, "size": 4},
+        11: {"buffer": CONF.BUF_CT_SAVE, "offset": CONF.BASE_BATCHBASE, "size": 4},
         # 11: {"buffer": CONF.BUF_DEBUG, "offset": 0, "size": CONF.BUF_DEBUG.size}
     }
     
@@ -153,12 +153,12 @@ def INIT_PIPE_AND_BG(device, IS_UNDIST, BINDS):
     if IS_UNDIST:
         PIPE_CONF.update({
             "PACK_UNDIST": [0, 1, 2, 11],
-            "UNDIST": [0, 3, 4, 5, 6, 11]
+            "UNDIST": [0, 3, 4, 5, 6]
         })
         
     else:
         PIPE_CONF.update({
-            "PACK_BYPASS": [0, 1, 6]
+            "PACK_BYPASS": [0, 1, 6, 11]
         })
     
     PIPES, BGS = HELPER.AUTO_PIPES(device, MOD, BINDS, PIPE_CONF)

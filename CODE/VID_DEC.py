@@ -78,7 +78,7 @@ def THREAD_DMUX(
     if PAK_IDX >= 0 and REMAIN > 0:
         STAG_BUF, STAG_MV = STAG_BUFS[STAG_ID]
         
-        U32.pack_into(STAG_MV, 0, PAK_IDX - REMAIN)  # 写入layer0的PAKIDX
+        U32.pack_into(STAG_MV, 0, (PAK_IDX // NUM_LAYERS) * NUM_LAYERS)  # 写入layer0的PAKIDX
         STAG_BUF.unmap() # 此时上传数据
         STAG_BUFS[STAG_ID][1] = None
         TASK_GPU_UPLOAD.put(STAG_ID)
@@ -119,7 +119,7 @@ def THREAD_DEC(
             del IMG_BUF
         
         if next(STAG_REMAIN[STAG_ID]) == 0:
-            U32.pack_into(STAG_MV, 0, PAK_IDX - NUM_LAYERS + 1)  # 注意，占用layer0的4个像素，写入layer0的PAKIDX
+            U32.pack_into(STAG_MV, 0, (PAK_IDX // NUM_LAYERS) * NUM_LAYERS)  # 注意，占用layer0的4个像素，写入layer0的PAKIDX
             STAG_BUF.unmap() # 此时上传数据
             STAG_BUFS[STAG_ID][1] = None
             

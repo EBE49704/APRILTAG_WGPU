@@ -30,7 +30,7 @@ const UMAX = 0xFFFFFFFFu;
 @group(0) @binding(9) var TEX_MINMAX: texture_2d_array<u32>; // 指向同名texture
 @group(0) @binding(10) var TEXW_PACKS: texture_storage_2d_array<rgba32uint, write>;
 
-@group(0) @binding(11) var<storage, read_write> LAYER0_ID: u32; // 用于8_SAVE_TAGS.wgsl
+@group(0) @binding(11) var<storage, read_write> BATCHBASE: u32; // 用于8_SAVE_TAGS.wgsl
 //@group(0) @binding(11) var<storage, read_write> DEBUG: array<u32>;
 
 
@@ -40,13 +40,13 @@ const UMAX = 0xFFFFFFFFu;
 // WG_WH
 @compute @workgroup_size(8, 8, 1)
 fn PACK_UNDIST(@builtin(global_invocation_id) gid: vec3u) {
-    if all(gid == vec3u(0u)){
-        LAYER0_ID = (
-            textureLoad(TEX_STAG, vec2u(0u, 0u), 0u, 0u).r |
-            (textureLoad(TEX_STAG, vec2u(1u, 0u), 0u, 0u).r << 8u) |
-            (textureLoad(TEX_STAG, vec2u(2u, 0u), 0u, 0u).r << 16u) |
-            (textureLoad(TEX_STAG, vec2u(3u, 0u), 0u, 0u).r << 24u)
-        )
+    if all(gid == vec3u(0u)) {
+        BATCHBASE = (
+            u32(round(textureLoad(TEX_STAG, vec2u(0u, 0u), 0u, 0u).r * 255f)) |
+            (u32(round(textureLoad(TEX_STAG, vec2u(1u, 0u), 0u, 0u).r * 255f)) << 8u) |
+            (u32(round(textureLoad(TEX_STAG, vec2u(2u, 0u), 0u, 0u).r * 255f)) << 16u) |
+            (u32(round(textureLoad(TEX_STAG, vec2u(3u, 0u), 0u, 0u).r * 255f)) << 24u)
+        );
     }
 
     if (any(gid.xy >= params.SIZE)) {
@@ -71,13 +71,13 @@ fn PACK_UNDIST(@builtin(global_invocation_id) gid: vec3u) {
 // WG_WH
 @compute @workgroup_size(8, 8, 1)
 fn PACK_BYPASS(@builtin(global_invocation_id) gid: vec3u) {
-    if all(gid == vec3u(0u)){
-        LAYER0_ID = (
-            textureLoad(TEX_STAG, vec2u(0u, 0u), 0u, 0u).r |
-            (textureLoad(TEX_STAG, vec2u(1u, 0u), 0u, 0u).r << 8u) |
-            (textureLoad(TEX_STAG, vec2u(2u, 0u), 0u, 0u).r << 16u) |
-            (textureLoad(TEX_STAG, vec2u(3u, 0u), 0u, 0u).r << 24u)
-        )
+    if all(gid == vec3u(0u)) {
+        BATCHBASE = (
+            u32(round(textureLoad(TEX_STAG, vec2u(0u, 0u), 0u, 0u).r * 255f)) |
+            (u32(round(textureLoad(TEX_STAG, vec2u(1u, 0u), 0u, 0u).r * 255f)) << 8u) |
+            (u32(round(textureLoad(TEX_STAG, vec2u(2u, 0u), 0u, 0u).r * 255f)) << 16u) |
+            (u32(round(textureLoad(TEX_STAG, vec2u(3u, 0u), 0u, 0u).r * 255f)) << 24u)
+        );
     }
 
     if (any(gid.xy >= params.SIZE)) {

@@ -1,12 +1,3 @@
-struct T_PARAMS {
-    SIZE: vec2u,
-    INV_SIZE: vec2f,
-    SIZE4x4: vec2u, // ceil(W / 4), ceil(H / 4)
-    SIZE8x4: vec2u, // ceil(W / 8), ceil(H / 4)
-    SIZE2x2: vec2u, // SIZE8x4 << vec2u(2u, 1u)
-    CONFIG: vec2u, // x分量是左右镜像标志和图层数量，y是单张2x2块数量
-}
-
 struct T_BBOX {
     IMGIDX: vec2u,
     _1: vec2u,
@@ -26,9 +17,8 @@ struct T_TAG {
     PT_D: vec2f,
 }
 
-@group(0) @binding(0) var<uniform> params: T_PARAMS;
 @group(0) @binding(1) var<storage, read_write> CT_TAGS: atomic<u32>;
-@group(0) @binding(2) var<storage, read_write> LAYER0_ID: u32;
+@group(0) @binding(2) var<storage, read_write> BATCHBASE: u32;
 @group(0) @binding(3) var<storage, read_write> NUM_BBOXS: u32;
 @group(0) @binding(4) var<storage, read_write> BUF_BBOX_META: array<T_BBOX>;
 @group(0) @binding(5) var<storage, read_write> BUF_DETECTED_TAGS: array<T_TAG>;
@@ -49,8 +39,7 @@ fn SAVE_TAGS(
         return;
     }
 
-    let NUM_STAG_LAYERS = extractBits(params.CONFIG.x, 0u, 31u);
-    let IMGIDX = LAYER0_ID + extractBits(META.IMGIDX.x, 0u, 31u);
+    let IMGIDX = BATCHBASE + extractBits(META.IMGIDX.x, 0u, 31u);
 
     BUF_DETECTED_TAGS[atomicAdd(&CT_TAGS, 1u)] = T_TAG(
         vec2u(IMGIDX, META.IMGIDX.y),

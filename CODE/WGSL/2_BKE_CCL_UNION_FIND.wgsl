@@ -238,6 +238,16 @@ fn ALLOC_SLOTS(
         return;
     }
 
+    // 不变量：CT_SLOTS 与 CT_BBOX 必须在本函数内、同一分支里成对递增
+    // （NUM_SLOTS 与 CT_SLOTS 是同一 u32 的两处绑定，见 ENVELOPE 的 DISPATCH_A/B 推导）。
+    // 下游 ENVELOPE 用 NUM_SLOTS 推出 DISPATCH_A/B（SCAN_WGS），用 CT_BBOX 推出 DISPATCH_C：
+    //   若两者可能不一致，零 bbox 批会让某个 indirect 计数保留上一批的旧值（例如 C=0、A/B 非 0），
+    //   于是 INIT_CAND_BUF 被跳过，而 DETECT_CORNER/BITONIC_SORT 仍按旧任务数运行，读写上一批的数据。
+    // 另外不要把“每批必须执行一次”的状态更新放进本 kernel，或任何由 CT_BBOX 派发计数的 kernel：
+    //   dispatch 数为 0 时整个 kernel 被跳过，状态会静默少更新一次；旧版帧号计数器
+    //   CT_TASKS += 1 放在 INIT_CAND_BUF 内，正是“零 bbox 批导致后续帧号整体错位”的根因。
+    // 所以：尺寸过滤、atomicAdd(CT_SLOTS, LEN)、atomicAdd(CT_BBOX, 1) 必须始终留在同一 if 分支内。
+
     let META = BUF_BBOX_CAND[gid.x];
     let W = (META.X_MAX - META.X_MIN) >> 1u;
     let H = (META.Y_MAX - META.Y_MIN) >> 1u;
