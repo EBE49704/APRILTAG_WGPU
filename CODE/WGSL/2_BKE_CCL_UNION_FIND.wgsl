@@ -251,9 +251,20 @@ fn ALLOC_SLOTS(
     let META = BUF_BBOX_CAND[gid.x];
     let W = (META.X_MAX - META.X_MIN) >> 1u;
     let H = (META.Y_MAX - META.Y_MIN) >> 1u;
+
+    // 极值贴边，黑连通域被画面截断，这种 bbox 的轮廓已沿边界走、角点必被钳制，直接剔除。
+    let TOUCH = min(
+        min(META.X_MIN, META.Y_MIN), // 左、上
+        min(
+            (params.SIZE.x << 1u) - META.X_MAX, // 右
+            (params.SIZE.y << 1u) - META.Y_MAX // 下
+        )
+    );
+
     if (
         (W < 32u) ||
-        (H < 32u)
+        (H < 32u) ||
+        (TOUCH == 0u)
     ) {
         BUF_LABEL[META.ROOT] = UMAX;
         return;

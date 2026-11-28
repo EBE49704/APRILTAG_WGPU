@@ -83,7 +83,7 @@ def INIT_PIPE_AND_BG(device, BINDS_1, BINDS_2):
         "MERGE": [0, 2, 3],
         "ALLOC_BBOX": [0, 1, 4, 7],
         "COORD_EXTREME": [0, 1, 3, 5, 8, 16],
-        "ALLOC_SLOTS": [1, 5, 7, 10, 6, 9],
+        "ALLOC_SLOTS": [0, 1, 5, 7, 10, 6, 9],
         "ENVELOPE": [0, 11, 14, 15, 16, 17, 6, 3, 1, 9, 12, 13]
     }
 

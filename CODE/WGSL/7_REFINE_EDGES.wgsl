@@ -127,10 +127,10 @@ fn REFINE_EDGES(
 
         var SUM_W = 0f;
         var SUM_OFFSET = 0f;
-        // 正负4像素邻域，步长0.25
+        // 正负2像素邻域，步长0.25
         // 大尺度标签的候选角点容易偏移，大的搜索窗口有助于解决此问题
-        for (var i = 0u; i < 33u; i += 1u) {
-            let OFFSET = (f32(i) * 0.25f) - 4f; 
+        for (var i = 0u; i < 17u; i += 1u) {
+            let OFFSET = (f32(i) * 0.25f) - 2f; 
             let PT_W = (CCW90 * (OFFSET + 0.25f)) + BASE;
             let PT_B = (CCW90 * (OFFSET - 0.25f)) + BASE;
 
