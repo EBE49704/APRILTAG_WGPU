@@ -49,16 +49,18 @@ fn SAVE_TAGS(
         return;
     }
 
+    IDX = atomicAdd(&CT_TAGS, 1u)
     if (
-        atomicLoad(&CT_TAGS) >=
+        IDX >=
         (extractBits(params.CONFIG.x, 0u, 31u) << 1u)
     ) {
+        NUM_BBOXS = 0
         return;
     }
 
     let IMGIDX = BATCHBASE + extractBits(META.IMGIDX.x, 0u, 31u);
 
-    BUF_DETECTED_TAGS[atomicAdd(&CT_TAGS, 1u)] = T_TAG(
+    BUF_DETECTED_TAGS[IDX] = T_TAG(
         vec2u(IMGIDX, META.IMGIDX.y),
         META.PT_A,
         META.PT_B,
