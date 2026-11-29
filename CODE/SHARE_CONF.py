@@ -74,7 +74,8 @@ class CLS_CONFS:
 
         # 计算缓冲区大小
         self.SIZE_BUF_LABEL = self.NUM_TILE2x2 * self.NUM_STAG_LAYERS * self.T_SCALAR
-        self.SIZE_TAGS = math.ceil(NUM_MAX_TAGS * self.T_TAG / 2)
+        self.NUM_MAX_TAGS = math.ceil(NUM_MAX_TAGS / 2)
+        self.SIZE_TAGS = self.NUM_MAX_TAGS * self.T_TAG
         
         # 创建辅助buffer
         # self.BUF_DEBUG = device.create_buffer(size=self.W * self.H * self.T_VEC4, usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST)
@@ -88,7 +89,7 @@ class CLS_CONFS:
                 self.TILE4x4_W, self.TILE4x4_H,
                 self.TILE8x4_W, self.TILE8x4_H,
                 self.TILE2x2_W, self.TILE2x2_H,
-                (int(IS_FLIPLR) << 31) | self.SIZE_TAGS, self.NUM_TILE2x2
+                (int(IS_FLIPLR) << 31) | self.NUM_MAX_TAGS, self.NUM_TILE2x2
             ), 
             usage=wgpu.BufferUsage.UNIFORM
         )

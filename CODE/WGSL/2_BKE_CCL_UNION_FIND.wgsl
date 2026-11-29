@@ -4,7 +4,7 @@ struct T_PARAMS {
     SIZE4x4: vec2u, // ceil(W / 4), ceil(H / 4)
     SIZE8x4: vec2u, // ceil(W / 8), ceil(H / 4)
     SIZE2x2: vec2u, // SIZE8x4 << vec2u(2u, 1u)
-    CONFIG: vec2u, // x分量是左右镜像标志和图层数量，y是单张2x2块数量
+    CONFIG: vec2u,
 }
 
 struct T_BBOX_CAND_AT {

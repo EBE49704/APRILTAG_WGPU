@@ -50,7 +50,7 @@ fn SAVE_TAGS(
     }
 
     if (
-        atomicLoad(&CT_TAGS) > 
+        atomicLoad(&CT_TAGS) >=
         (extractBits(params.CONFIG.x, 0u, 31u) << 1u)
     ) {
         return;

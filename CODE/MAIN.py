@@ -76,7 +76,7 @@ if __name__ == '__main__':
 
     # 校验数值
     if NUM_STAG_LAYERS % 4 > 0:
-        ValueError("[MAIN] NUM_STAG_LAYERS必须是4的倍数")
+        raise ValueError("[MAIN] NUM_STAG_LAYERS必须是4的倍数")
     
     # 初始化
     adapters = wgpu.gpu.enumerate_adapters_sync()
@@ -195,7 +195,6 @@ if __name__ == '__main__':
         
     ) = CONF_SAVE_TAGS.INIT(
         device,
-        NUM_MAX_TAGS,
         BUF_BBOX_META
     )
     
