@@ -74,7 +74,7 @@ class CLS_CONFS:
 
         # 计算缓冲区大小
         self.SIZE_BUF_LABEL = self.NUM_TILE2x2 * self.NUM_STAG_LAYERS * self.T_SCALAR
-        self.NUM_MAX_TAGS = math.ceil(NUM_MAX_TAGS / 2) * 2
+        self.NUM_MAX_TAGS = NUM_MAX_TAGS + (NUM_MAX_TAGS % 2)
         self.SIZE_TAGS = self.NUM_MAX_TAGS * self.T_TAG
         
         # 创建辅助buffer

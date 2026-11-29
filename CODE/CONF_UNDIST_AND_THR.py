@@ -1,11 +1,12 @@
 import wgpu
-import cv2
 import numpy as np
 import HELPER
 import SHARE_CONF
 CONF = None
 
 def GET_UNDIST_MAP(PATH_CONF, W, H):
+    import cv2
+
     def SCALE_K(K, W, H, CALIB_W, CALIB_H):
         K = K.copy()
         S_X =  W / CALIB_W

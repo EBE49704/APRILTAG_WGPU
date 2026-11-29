@@ -476,28 +476,29 @@ if __name__ == '__main__':
         ('CORNERS', '<f4', (4, 2))
     ])
     
-    NUM_TAGS = int.from_bytes(
+    CT_TAGS = int.from_bytes(
         device.queue.read_buffer(CONF.BUF_CT_SAVE, buffer_offset=CONF.BASE_CT_DETECTED_TAG, size=4),
         "little",
         signed=False
     )
-    print("[MAIN] NUM_TAGS", NUM_TAGS)
+    print("[MAIN] CT_TAGS", CT_TAGS)
+
+    if CT_TAGS > CONF.NUM_MAX_TAGS:
+        CT_TAGS = CONF.NUM_MAX_TAGS
+        print("[MAIN] clamp to NUM_MAX_TAGS", CT_TAGS)
     
-    if NUM_TAGS > CONF.NUM_MAX_TAGS:
-        NUM_TAGS = CONF.NUM_MAX_TAGS
-        print("[MAIN] clamp to NUM_MAX_TAGS", NUM_TAGS)
+    if CT_TAGS:
+        GPUBUF_TAGS = device.queue.read_buffer(BUF_DETECTED_TAGS, 0, CT_TAGS * 40)
+        TAGS = np.frombuffer(GPUBUF_TAGS, dtype=T_TAG)
+        TAGS.sort(order="PAK_IDX")
+        
+        OUT_DIR = os.path.dirname(os.path.abspath(PATH_VID))
+        CAM_NAME = os.path.splitext(os.path.basename(PATH_VID))[0]
+        OUT_PATH = f'{OUT_DIR}/{CAM_NAME}.{TAG_TYPE}.TAGS'
+        MAGIC = 2509 if TAG_TYPE == "tag25h9" else 3611
+        with open(OUT_PATH, "wb") as f:
+            f.write(struct.pack('<IIII', MAGIC, CT_TAGS, W, H))
+            f.write(TAGS)
     
-    GPUBUF_TAGS = device.queue.read_buffer(BUF_DETECTED_TAGS, 0, NUM_TAGS * 40)
-    TAGS = np.frombuffer(GPUBUF_TAGS, dtype=T_TAG)
-    TAGS.sort(order="PAK_IDX")
-    
-    OUT_DIR = os.path.dirname(os.path.abspath(PATH_VID))
-    CAM_NAME = os.path.splitext(os.path.basename(PATH_VID))[0]
-    OUT_PATH = f'{OUT_DIR}/{CAM_NAME}.{TAG_TYPE}.TAGS'
-    MAGIC = 2509 if TAG_TYPE == "tag25h9" else 3611
-    with open(OUT_PATH, "wb") as f:
-        f.write(struct.pack('<IIII', MAGIC, NUM_TAGS, W, H))
-        f.write(TAGS)
-    
-    print(OUT_PATH)
+        print(OUT_PATH)
     
