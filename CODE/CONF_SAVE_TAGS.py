@@ -6,15 +6,15 @@ CONF = None
 
 def INIT_BUF_AND_BIND(
     device,
-    NUM_MAX_TAGS,
     BUF_BBOX_META
 ):
     BUF_DETECTED_TAGS = device.create_buffer(
-        size=NUM_MAX_TAGS * CONF.T_TAG,
+        size=CONF.SIZE_TAGS,
         usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC
     )
     
     BINDS = {
+        0: {"buffer": CONF.BUF_PARAMS, "offset": 0, "size": CONF.BUF_PARAMS.size},
         1: {"buffer": CONF.BUF_CT_SAVE, "offset": CONF.BASE_CT_DETECTED_TAG, "size": 4},
         2: {"buffer": CONF.BUF_CT_SAVE, "offset": CONF.BASE_BATCHBASE, "size": 4},
         3: {"buffer": CONF.BUF_CT, "offset": CONF.BASE_CT_BBOX, "size": 4},
@@ -32,7 +32,7 @@ def INIT_PIPE_AND_BG(device, BINDS):
     MOD = device.create_shader_module(code=CODE)
     
     PIPE_CONF = {
-        "SAVE_TAGS": [1, 2, 3, 4, 5]
+        "SAVE_TAGS": [0, 1, 2, 3, 4, 5]
     }
     
     PIPES, BGS = HELPER.AUTO_PIPES(device, MOD, BINDS, PIPE_CONF)
@@ -42,7 +42,6 @@ def INIT_PIPE_AND_BG(device, BINDS):
 
 def INIT(
     device,
-    NUM_MAX_TAGS,
     BUF_BBOX_META
 ):
     global CONF
@@ -54,7 +53,6 @@ def INIT(
         
     ) = INIT_BUF_AND_BIND(
         device,
-        NUM_MAX_TAGS,
         BUF_BBOX_META
     )
     

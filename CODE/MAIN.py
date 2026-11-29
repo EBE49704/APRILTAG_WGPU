@@ -15,7 +15,6 @@ import argparse
 import wgpu
 import time
 import os
-import cv2
 import numpy as np
 import struct
 
@@ -74,6 +73,10 @@ if __name__ == '__main__':
     PATH_VID = ARGS.PATH_VID
     PATH_CALIB_CONF = ARGS.PATH_CALIB_CONF
     DIR_WGSL = os.path.dirname(os.path.abspath(__file__)) + "/WGSL"
+
+    # 校验数值
+    if NUM_STAG_LAYERS % 4 > 0:
+        ValueError("[MAIN] NUM_STAG_LAYERS必须是4的倍数")
     
     # 初始化
     adapters = wgpu.gpu.enumerate_adapters_sync()
@@ -88,7 +91,7 @@ if __name__ == '__main__':
     W, H = HELPER.GET_WH(PATH_VID)
     LINESIZE = HELPER.ALIGN_BYTE_256(W)
     
-    SHARE_CONF.INIT(device, W, H, NUM_STAG_LAYERS, DIR_WGSL, IS_FLIPLR)
+    SHARE_CONF.INIT(device, W, H, NUM_STAG_LAYERS, NUM_MAX_TAGS, DIR_WGSL, IS_FLIPLR)
     CONF = SHARE_CONF.CONF
     
     # 初始化解码模块
@@ -468,11 +471,11 @@ if __name__ == '__main__':
     print("[MAIN] Done. Time Elapsed:", time.perf_counter()-TIME_START)
     
     # 输出数据
-    # T_TAG = np.dtype([
-        # ('PAK_IDX', '<u4'),
-        # ('TAG_ID',  '<u4'),
-        # ('CORNERS', '<f4', (4, 2))
-    # ])
+    T_TAG = np.dtype([
+        ('PAK_IDX', '<u4'),
+        ('TAG_ID',  '<u4'),
+        ('CORNERS', '<f4', (4, 2))
+    ])
     
     NUM_TAGS = int.from_bytes(
         device.queue.read_buffer(CONF.BUF_CT_SAVE, buffer_offset=CONF.BASE_CT_DETECTED_TAG, size=4),
@@ -482,6 +485,8 @@ if __name__ == '__main__':
     print("[MAIN] NUM_TAGS", NUM_TAGS)
     
     GPUBUF_TAGS = device.queue.read_buffer(BUF_DETECTED_TAGS, 0, NUM_TAGS * 40)
+    TAGS = np.frombuffer(GPUBUF_TAGS, dtype=T_TAG)
+    TAGS.sort(order="PAK_IDX")
     
     OUT_DIR = os.path.dirname(os.path.abspath(PATH_VID))
     CAM_NAME = os.path.splitext(os.path.basename(PATH_VID))[0]
@@ -489,7 +494,7 @@ if __name__ == '__main__':
     MAGIC = 2509 if TAG_TYPE == "tag25h9" else 3611
     with open(OUT_PATH, "wb") as f:
         f.write(struct.pack('<IIII', MAGIC, NUM_TAGS, W, H))
-        f.write(GPUBUF_TAGS)
+        f.write(TAGS)
     
     print(OUT_PATH)
     

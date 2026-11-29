@@ -4,7 +4,7 @@ import struct
 import wgpu
 
 class CLS_CONFS:
-    def __init__(self, device, W, H, NUM_STAG_LAYERS, DIR_WGSL, IS_FLIPLR):
+    def __init__(self, device, W, H, NUM_STAG_LAYERS, NUM_MAX_TAGS, DIR_WGSL, IS_FLIPLR):
         self.ALIGNMENT = device.limits["min-storage-buffer-offset-alignment"]
         
         self.T_SCALAR = 4
@@ -33,7 +33,7 @@ class CLS_CONFS:
         self.W, self.H = W, H
         
         self.NUM_STAG_LAYERS = NUM_STAG_LAYERS
-        self.NUM_RGBA_LAYERS = math.ceil(self.NUM_STAG_LAYERS / 4)
+        self.NUM_RGBA_LAYERS = self.NUM_STAG_LAYERS // 4
         self.TILE8x4_W = math.ceil(self.W / 8)
         self.TILE8x4_H = math.ceil(self.H / 4)
         self.TILE4x4_W = self.TILE8x4_W * 2
@@ -71,6 +71,10 @@ class CLS_CONFS:
             self.NUM_BBOX_SLOT = self.NUM_MAX_1DTASK
         
         self.NUM_SCAN_LV = int(math.ceil(math.log(self.NUM_BBOX_SLOT, 2) / 8))
+
+        # 计算缓冲区大小
+        self.SIZE_BUF_LABEL = self.NUM_TILE2x2 * self.NUM_STAG_LAYERS * self.T_SCALAR
+        self.SIZE_TAGS = math.ceil(NUM_MAX_TAGS * self.T_TAG / 2)
         
         # 创建辅助buffer
         # self.BUF_DEBUG = device.create_buffer(size=self.W * self.H * self.T_VEC4, usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC | wgpu.BufferUsage.COPY_DST)
@@ -84,7 +88,7 @@ class CLS_CONFS:
                 self.TILE4x4_W, self.TILE4x4_H,
                 self.TILE8x4_W, self.TILE8x4_H,
                 self.TILE2x2_W, self.TILE2x2_H,
-                (int(IS_FLIPLR) << 31) | self.NUM_STAG_LAYERS, self.NUM_TILE2x2
+                (int(IS_FLIPLR) << 31) | self.SIZE_TAGS, self.NUM_TILE2x2
             ), 
             usage=wgpu.BufferUsage.UNIFORM
         )
@@ -113,9 +117,6 @@ class CLS_CONFS:
             data=struct.pack("<3I", 0, 1, 1),
             usage=wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.INDIRECT
         )
-        
-        # 计算缓冲区大小
-        self.SIZE_BUF_LABEL = self.NUM_TILE2x2 * self.NUM_STAG_LAYERS * self.T_SCALAR
         
         # BUF_BBOX_CAND 复用池：住户在时间上互斥，池尺寸取候选/槽位两边的较大值。
         # 表里直接给出对齐后的 (BASE, LEN)，BKE_CCL / PREFIX_XY 查表即可，不再各写一份公式。

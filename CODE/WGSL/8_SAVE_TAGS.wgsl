@@ -17,6 +17,16 @@ struct T_TAG {
     PT_D: vec2f,
 }
 
+struct T_PARAMS {
+    SIZE: vec2u, // 图像尺寸
+    INV_SIZE: vec2f,
+    SIZE4x4: vec2u, // ceil(W / 4), ceil(H / 4)
+    SIZE8x4: vec2u, // ceil(W / 8), ceil(H / 4)
+    SIZE2x2: vec2u, // SIZE8x4 << vec2u(2u, 1u)
+    CONFIG: vec2u
+}
+
+@group(0) @binding(0) var<uniform> params: T_PARAMS;
 @group(0) @binding(1) var<storage, read_write> CT_TAGS: atomic<u32>;
 @group(0) @binding(2) var<storage, read_write> BATCHBASE: u32;
 @group(0) @binding(3) var<storage, read_write> NUM_BBOXS: u32;
@@ -36,6 +46,13 @@ fn SAVE_TAGS(
 
     let META = BUF_BBOX_META[BBOX_ID];
     if (!bool(extractBits(META.IMGIDX.x, 31u, 1u))) {
+        return;
+    }
+
+    if (
+        atomicLoad(&CT_TAGS) > 
+        (extractBits(params.CONFIG.x, 0u, 31u) << 1u)
+    ) {
         return;
     }
 
