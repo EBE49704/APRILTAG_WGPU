@@ -49,12 +49,11 @@ fn SAVE_TAGS(
         return;
     }
 
-    IDX = atomicAdd(&CT_TAGS, 1u)
+    let IDX = atomicAdd(&CT_TAGS, 1u);
     if (
         IDX >=
         (extractBits(params.CONFIG.x, 0u, 31u) << 1u)
     ) {
-        NUM_BBOXS = 0
         return;
     }
 

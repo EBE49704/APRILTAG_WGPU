@@ -483,6 +483,10 @@ if __name__ == '__main__':
     )
     print("[MAIN] NUM_TAGS", NUM_TAGS)
     
+    if NUM_TAGS > CONF.NUM_MAX_TAGS:
+        NUM_TAGS = CONF.NUM_MAX_TAGS
+        print("[MAIN] clamp to NUM_MAX_TAGS", NUM_TAGS)
+    
     GPUBUF_TAGS = device.queue.read_buffer(BUF_DETECTED_TAGS, 0, NUM_TAGS * 40)
     TAGS = np.frombuffer(GPUBUF_TAGS, dtype=T_TAG)
     TAGS.sort(order="PAK_IDX")
