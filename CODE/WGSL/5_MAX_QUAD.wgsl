@@ -135,22 +135,30 @@ fn MAX_QUAD(
         let C = SHM_CAND_XY[C_ID];
         let D = SHM_CAND_XY[D_ID];
 
-        // 与求最大面积方法相比，最大周长方法可以正确求解凹或自交四边形的顶点
-        let LEN_SUM = (
-            length(B - A) + 
-            length(C - B) +
-            length(D - C) +
-            length(A - D)
-        );
+        // // 自交，关闭过滤不影响结果。
+        // let NG = (
+        //     SEGMENTS_INTERSECT(A, B, C, D) ||
+        //     SEGMENTS_INTERSECT(B, C, D, A)
+        // );
 
-        // 省略符号位，占用低8位，误差约为0.001526%
-        // 规约平局时，点索引较大的组合会被丢弃（colex排序的特性）
-        KEY = insertBits(
-            bitcast<u32>(LEN_SUM) << 1u,
-            lid + 1u,
-            0u,
-            8u
-        );
+        // if (!NG) {
+            // 最大周长
+            let LEN_SUM = (
+                length(B - A) + 
+                length(C - B) +
+                length(D - C) +
+                length(A - D)
+            );
+
+            // 省略符号位，占用低8位，误差约为0.001526%
+            // 规约平局时，点索引较大的组合会被丢弃（colex排序的特性）
+            KEY = insertBits(
+                bitcast<u32>(LEN_SUM) << 1u,
+                lid + 1u,
+                0u,
+                8u
+            );
+        //}
     }
     
     SHM_QUAD_LEN[lid] = KEY;
@@ -242,3 +250,18 @@ fn GET_XY(SLOT_IDX: u32) -> vec2u {
 
     return M;
 }
+
+// fn CROSS2(A: vec2f, B: vec2f, C: vec2f) -> f32 {
+//     let AB = B - A;
+//     let AC = C - A;
+//     return AB.x * AC.y - AB.y * AC.x;
+// }
+
+// fn SEGMENTS_INTERSECT(A: vec2f, B: vec2f, C: vec2f, D: vec2f) -> bool {
+//     let C1 = CROSS2(A, B, C);
+//     let C2 = CROSS2(A, B, D);
+//     let C3 = CROSS2(C, D, A);
+//     let C4 = CROSS2(C, D, B);
+
+//     return (C1 * C2 < 0.0) && (C3 * C4 < 0.0);
+// }

@@ -213,10 +213,10 @@ fn DETECT_CORNER(@builtin(global_invocation_id) gid: vec3u) {
     // 对候选角点进行操作
     // 剔除直线段上的低响应值，和线段锯齿上的极端响应值。
     // SCORE = sin2(theta / 2)
-    // (SCORE >= 30d) && (SCORE < 134d)
+    // (SCORE >= 41.4d) && (SCORE < 134d)
     // var DBG_SCORE = 0f;
     // DBG_SCORE = SCORE;
-    if ((SCORE >= 0.067f) && (SCORE < 0.85f)) {
+    if ((SCORE >= 0.125f) && (SCORE < 0.85f)) {
         let DIFF = vec2i(XY_JOIN) - vec2i(CENTROID);
         let ABS = abs(DIFF);
         
@@ -358,7 +358,7 @@ fn BITONIC_SORT(
 
     workgroupBarrier();
 
-    // 按angle id升序排列 top10，确保下游枚举C(10, 4)时符合拓扑。（BUG，不知为何，下游仍有可能乱序）
+    // 按angle id升序排列 top10，确保下游枚举C(10, 4)时符合拓扑。
     // SHM_SORT[0..9] = 按槽位索引升序排列的 top10
     // SHM_SORT[10..15] = 0xFFFFFFFFu padding
     for (var k = 2u; k <= 16u; k = k << 1u) {
