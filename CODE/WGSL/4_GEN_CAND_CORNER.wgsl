@@ -253,7 +253,7 @@ fn DETECT_CORNER(@builtin(global_invocation_id) gid: vec3u) {
         // 坐标以0.5精度存储，最大65535，L1右移1位，小尺度轮廓不易触发L1仲裁，大尺度轮廓则对L1不敏感，因此截断是安全的。
         let PACK = (
             ((u32(L1) >> 1u) << 16u) |
-            JOIN // local slot id, 不超过65535
+            (JOIN + 1u) // local slot id, 不超过65534，0是空桶
         );
 
         atomicMax(
@@ -267,7 +267,6 @@ fn DETECT_CORNER(@builtin(global_invocation_id) gid: vec3u) {
 
 
 var<workgroup> SHM_SORT: array<u32, 128>;
-var<workgroup> SHM_ANGLE_2_SLOT: array<u32, 128>;
 var<workgroup> SHM_CT_CAND: atomic<u32>;
 var<workgroup> SHM_N: u32;
 
@@ -290,11 +289,7 @@ fn BITONIC_SORT(
     // 只加载前 n 个元素。
     // 由于n是2的幂，排序部分限制了线程号，因此不必清零
     if (lid < n) {
-        let PACK = BUF_TOP10_CAND[gid.x];
-        SHM_ANGLE_2_SLOT[lid] = extractBits(PACK, 0u, 16u);
-
-        let SORT_KEY = insertBits(PACK, lid + 1u, 0u, 16u); // 0是空桶
-        SHM_SORT[lid] = select(SORT_KEY, 0u, PACK == 0u);
+        SHM_SORT[lid] = BUF_TOP10_CAND[gid.x];
     }
 
     if (lid == 0u) {
@@ -358,7 +353,7 @@ fn BITONIC_SORT(
 
     workgroupBarrier();
 
-    // 按angle id升序排列 top10，确保下游枚举C(10, 4)时符合拓扑。（BUG，不知为何，下游仍有可能乱序）
+    // 按槽位索引升序排列 top10，确保下游枚举C(10, 4)时符合拓扑。
     // SHM_SORT[0..9] = 按槽位索引升序排列的 top10
     // SHM_SORT[10..15] = 0xFFFFFFFFu padding
     for (var k = 2u; k <= 16u; k = k << 1u) {
@@ -388,16 +383,16 @@ fn BITONIC_SORT(
     }
 
     if (lid < 10u) {
-        let ANGLE_CODE = SHM_SORT[lid];
+        let SLOTID_PLUS = SHM_SORT[lid];
 
         // 下游读取受SHM_CT_CAND限制，废弃数据不影响
-        let ANGLE = select(
-            ANGLE_CODE - 1u,
+        let SLOTID = select(
+            SLOTID_PLUS - 1u,
             0u,
-            ANGLE_CODE == 0xFFFFFFFFu
+            SLOTID_PLUS == 0xFFFFFFFFu
         );
 
-        BUF_TOP10_CAND[gid.x] = SHM_ANGLE_2_SLOT[ANGLE];
+        BUF_TOP10_CAND[gid.x] = SLOTID;
     }
 
     if (lid == 0u) {
