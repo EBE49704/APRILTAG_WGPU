@@ -348,7 +348,7 @@ fn TAG_DETECT(
         let TAG_ID = extractBits(PACK, 0u, 10u);
         let META = BUF_BBOX_META[BBOX_ID];
 
-        // case0时，图像左上角为点A，点序顺时针，旋转顺时针
+        // case0时，图像左上角为点A，点序顺时针，旋转逆时针
         switch ROT {
             case 1u: {
                 BUF_BBOX_META[BBOX_ID].PT_A = META.PT_D;

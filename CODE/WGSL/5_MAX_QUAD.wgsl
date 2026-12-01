@@ -108,7 +108,7 @@ fn MAX_QUAD(
 
     workgroupBarrier();
 
-    // 枚举轮廓上的候选顶点组合，记录四边误差
+    // 枚举轮廓上的候选顶点组合
     let LUT_QUAD_END = (
         select(0u, 1u, NUM_CANDS == 4u) |
         select(0u, 5u, NUM_CANDS == 5u) |

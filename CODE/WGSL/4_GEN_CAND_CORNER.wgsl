@@ -297,7 +297,6 @@ fn BITONIC_SORT(
         SHM_SORT[lid] = select(SORT_KEY, 0u, PACK == 0u);
     }
 
-    // 不知为何，不能自动清零。
     if (lid == 0u) {
         SHM_N = n;
         atomicStore(&SHM_CT_CAND, 0u);
@@ -306,7 +305,6 @@ fn BITONIC_SORT(
     workgroupBarrier();
 
     // 按质心距离降序排列前 n 项
-    // 必须始终执行128循环，否则d3d12编译器报错
     for (var k = 2u; k <= SHM_N; k = k << 1u) {
         for (var j = k >> 1u; j > 0u; j = j >> 1u) {
             if (lid < n) {
