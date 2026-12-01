@@ -1,59 +1,61 @@
 # APRILTAG_WGPU
 
-> 一个用 Python + WebGPU 实现的 AprilTag 检测器：检测链完全在 GPU 上完成，以批处理帧方式离线处理视频，整段视频只在结束时回读结果。
+English | [中文](README.zh.md)
 
-> **研究原型，不再维护。** 算法与经典实现存在较大差异，未对行为与性能进行严谨测试。
+> An AprilTag detector implemented with Python + WebGPU: the detection chain runs entirely on the GPU, processes video offline in batches of frames, and reads back results only once, at the end of the whole video.
 
-## 简介
+> **Research prototype, no longer maintained.** The algorithm differs substantially from the classical implementation, and neither its behavior nor its performance has been rigorously tested.
 
-本项目实现了一个面向离线长视频的 AprilTag 检测器：输入一段 MJPEG 编码的视频，输出一个 `.TAGS` 文件，其中记录每帧被检出的标签 ID 与该标签的四个浮点角点。它检测标准布局的 25h9 与 36h11（每次运行二选一），不实现位姿估计，也不提供实时流接口。
+## Introduction
 
-设计遵循以下目标：
+This project implements an AprilTag detector aimed at offline processing of long videos: it takes an MJPEG-encoded video as input and produces a `.TAGS` file that records, for each frame, the ID of every detected tag together with that tag's four floating-point corners. It detects the standard-layout 25h9 and 36h11 families (one of the two per run), does not implement pose estimation, and provides no real-time streaming interface.
 
-- **高吞吐量**——主机侧将直接解码到 staging buffer，默认以 16 帧为一批上传到纹理数组。GPU 流水线前半段每 4 帧打包进一层 `rgba8` 纹理，用 `vec4` 运算同时处理 4 帧中同一位置的像素；后半段对整个批次的轮廓点或包围盒并行。
-- **GPU-Driven**——dispatch 控制流和所需资源均在初始化时静态计算、分配，任务规模由 GPU 驱动，避免回读数据。
-- **兼容性**——不请求 WebGPU 可选特性。不使用 64 位运算（包括模拟），将直线拟合移至流水线末尾以限制数值范围。
+The design follows these goals:
 
-## 特点
+- **High throughput** — the host side decodes directly into staging buffers and, by default, uploads 16 frames per batch to a texture array. In the first half of the GPU pipeline, each group of 4 frames is packed into one `rgba8` texture layer, and `vec4` operations process the pixels at the same position in all 4 frames simultaneously; the second half runs in parallel over the contour points or bounding boxes of the whole batch.
+- **GPU-driven** — the dispatch control flow and the required resources are statically computed and allocated at initialization; work sizes are driven by the GPU, avoiding data readback.
+- **Compatibility** — no optional WebGPU features are requested. No 64-bit arithmetic is used (including emulation), and line fitting is moved to the end of the pipeline to limit the numerical range.
 
-经典 AprilTag 检测器实现通常先对轮廓点进行极角排序，再利用累计统计量加速局部窗口的 PCA 直线拟合误差计算，通过对拟合误差进行卷积平滑和局部极大值计算提取候选角点，然后从候选点组合中选择直线拟合质量最佳的四边形。
+## Features
 
-本算法与经典实现的差异，主要体现在轮廓的几何表示形式与数值范围限制驱动的判据设计：
+A classical AprilTag detector implementation usually sorts the contour points by polar angle first, then uses cumulative statistics to accelerate PCA line-fit error computation in local windows, extracts candidate corners by convolution smoothing of the fit error followed by local-maximum computation, and finally selects, from combinations of candidate points, the quadrilateral with the best line-fit quality.
 
-1. **轮廓参数化**
-- **离散轮廓元素与外法向定义：** 将水平或垂直相邻的异色像素对作为离散轮廓元素，以其中心点作为轮廓位置（以双倍坐标表示）。并定义由前景指向背景的方向为外法向。由此，轮廓元素的外法向仅取上、下、左、右四种正交方向。
+The differences between this algorithm and the classical implementation lie mainly in the geometric representation of contours and in the criteria designed around numerical-range limits:
 
-- **分配描述子：** 对于每个连通域，按其包围盒宽高分配 `2(W+H)` 个固定槽位，并按顺时针组织为上、右、下、左四个有序区段，四段边界 `0, W, W+H, 2W+H` 闭式给出段内槽位映射。该布局确定描述子的索引域（长度与槽序），二者均与轮廓复杂度解耦；其优势在于：分配前置，填充载荷时隐式排序；内存紧凑无空槽，多个域可在全局数组连续排布、寻址。
+1. **Contour parameterization**
+- **Discrete contour elements and outward-normal definition:** a horizontally or vertically adjacent pair of differently colored pixels is treated as a discrete contour element, and its center point is taken as the contour position (represented in doubled coordinates). The direction from foreground to background is defined as the outward normal. Consequently, the outward normal of a contour element takes only one of four orthogonal directions: up, down, left, or right.
 
-- **填充载荷：** 轮廓元素首先按外法向归入对应槽位区段，再按元素坐标的切向轴分量映射到具体槽位，因连通域每行、列至少包含一个前景像素，故每个槽位至少落入一个元素。在同一槽位内保留沿外法向深度最大的元素，消解凹陷或折叠带来的多值重叠，所得离散外轮廓包络即为描述子的载荷。
+- **Descriptor allocation:** for each connected component, `2(W+H)` fixed slots are allocated according to its bounding-box width and height, organized clockwise into four ordered segments — top, right, bottom, and left. The four segment boundaries `0, W, W+H, 2W+H` give the slot mapping within each segment in closed form. This layout determines the descriptor's index domain (length and slot order), both of which are decoupled from contour complexity. Its advantages are: the allocation comes first, so the payload is implicitly sorted as it is filled; memory is compact with no empty slots, and multiple domains can be laid out and addressed contiguously in a global array.
 
-2. **全局前缀和**
-- **布局：** 维护元数据结构体数组：描述子全局基址、长度、包围盒宽高；另维护槽位索引到元数据索引的多对一查找表。前者在描述子分配阶段写入，后者在填充载荷阶段写入。
+- **Filling the payload:** contour elements are first classified into the corresponding slot segment according to their outward normal, then mapped to a specific slot by the tangential-axis component of the element coordinates. Since every row and every column of a connected component contains at least one foreground pixel, every slot receives at least one element. Within a slot, the element with the greatest depth along the outward normal is kept, resolving the multi-valued overlap caused by concavities or folds; the resulting discrete outer-contour envelope is the descriptor payload.
 
-- **解码：** 对于每个槽位，通过全局基址恢复域内索引，通过包围盒宽高、域内索引、槽位包络恢复轮廓元素二维坐标。
+2. **Global prefix sum**
+- **Layout:** an array of metadata structs is maintained, holding each descriptor's global base address, length, and bounding-box width and height; a separate many-to-one lookup table maps slot indices to metadata indices. The former is written during descriptor allocation, the latter while filling the payload.
 
-- **规则：** 对全体坐标进行包含性前缀和运算，不需分段逻辑，因为元数据已包含段身份。前缀值以 `vec2u` 存放、允许回绕以替代 64 位累加，设计时考虑的上界为：`描述子长度、坐标、查询区间 ≤ 65535`。
+- **Decoding:** for each slot, the in-domain index is recovered from the global base address, and the 2D coordinates of the contour element are recovered from the bounding-box width and height, the in-domain index, and the slot envelope.
 
-3. **候选角点**
-- **窗口：** 每个槽位取沿轮廓前后各 `min(16, L/12)` 个槽位构成局部窗口（`L` 为描述子长度）。取 16 为上限，抑制窗口随尺度增长导致的角点响应弥散。窗口均值由全局前缀和的区间和除以区间长度得到。
+- **Rules:** an inclusive prefix sum is computed over all coordinates, with no segmentation logic, because the metadata already carries segment identity. Prefix values are stored as `vec2u` and allowed to wrap around in place of 64-bit accumulation; the upper bounds considered in the design are: `descriptor length, coordinates, and query interval ≤ 65535`.
 
-- **响应：** 将前后窗口描述子点集质心与当前槽位首尾相连，得到两个向量 `prev -> cur -> next`，单位化后取 `SCORE = ¼|u₁−u₂|² = sin²(Δ/2)`（`Δ` 为转角）。响应与尺度无关，值域 `[0, 1]`，门限 `0.125 ≤ SCORE < 0.85` 对应转角约 `[41.4°, 134°)`：低端剔除直边上的近零响应，高端剔除锯齿边的极端响应。整条路径只用到一阶矩与方向归一化，数值范围始终留在 32 位内。
+3. **Candidate corners**
+- **Window:** each slot takes `min(16, L/12)` slots before and after it along the contour to form a local window (`L` is the descriptor length). The cap of 16 suppresses the corner-response smearing caused by the window growing with scale. The window mean is obtained by dividing the interval sum of the global prefix sum by the interval length.
 
-- **角度桶：** 以当前域的描述子点集质心为极点，把槽位按极角归入定长 128 桶，极角定义为：`L1 = |dx|+|dy|`，`q = (dx, dy) / L1` 。桶分辨率随描述子长度选取 `(16, 32, 64, 128)`；每桶只保留 `L1` 最大的候选，粗桶既压缩候选规模，又按角度完成一次方向性非极大值抑制。响应计算和填充角度桶可在同一 kernel 内完成，避免了需要邻居访问的卷积平滑和局部极大值计算。
+- **Response:** the centroids of the previous and next window descriptor point sets and the current slot are joined head-to-tail to obtain the two vectors `prev -> cur -> next`; after normalization, `SCORE = ¼|u₁−u₂|² = sin²(Δ/2)` (`Δ` is the turning angle). The response is scale-independent with range `[0, 1]`; the threshold `0.125 ≤ SCORE < 0.85` corresponds to turning angles of about `[41.4°, 134°)`: the low end rejects near-zero responses on straight edges, and the high end rejects extreme responses on jagged edges. The whole path uses only first moments and direction normalization, so the numerical range always stays within 32 bits.
 
-- **排序：** 先以 `L1` 降序取前 10 候选，再以角度桶号升序恢复拓扑，非空项数即候选数。排序在共享内存的定长数组上完成，前者规模为桶分辨率，后者固定 16。
+- **Angle buckets:** with the centroid of the current domain's descriptor point set as the pole, slots are assigned by polar angle to 128 fixed-length buckets; the polar angle is defined as `L1 = |dx|+|dy|`, `q = (dx, dy) / L1`. The bucket resolution is selected from `(16, 32, 64, 128)` according to the descriptor length; each bucket keeps only the candidate with the largest `L1`, so coarse buckets both compress the candidate set and perform one directional non-maximum suppression by angle. Response computation and angle-bucket filling can be done in the same kernel, avoiding the convolution smoothing and local-maximum computation that require neighbor access.
 
-4. **候选四边形**
-- **枚举：** 全部 `C(10, 4) = 210` 种组合按 colex 序预生成查找表，每四元组 16 bit 打包，存储在 uniform。colex 序把最大元素相同的组合排在一起并按最大元素递增，故 `n` 个候选所需的组合恰为表的前 `C(n, 4)` 项。由该查找表可派生出具有同样特性的 “有向边查找表” ，避免枚举时重复对相同的边进行直线拟合。（当前未采用直线拟合方案）
+- **Sorting:** first the top 10 candidates are taken in descending `L1` order, then the topology is restored by ascending angle-bucket index; the number of non-empty entries is the candidate count. Sorting is done on fixed-length arrays in shared memory: the former is sized to the bucket resolution, the latter is fixed at 16.
 
-- **判据：** 工作组内的活跃线程（即 `C(n, 4)`）对每个角点四元组求和四边长度，规约取周长最大的四边形，对胜者作几何校验：相邻边夹角余弦 `|cos| ≤ 0.9`（约 `[25.8°, 154.2°]`）、两条对边中点连线的长度比 `≤ 2`。
+4. **Candidate quadrilaterals**
+- **Enumeration:** all `C(10, 4) = 210` combinations are pre-generated into a lookup table in colex order, with each quadruple packed into 16 bits and stored in a uniform buffer. Colex order places combinations with the same largest element together and orders them by increasing largest element, so the combinations needed for `n` candidates are exactly the first `C(n, 4)` entries of the table. An "oriented edge lookup table" with the same property can be derived from this table, avoiding repeated line fitting on the same edges during enumeration. (The line-fitting scheme is not currently used.)
 
-5. **精化**
-- **refine edges：** 在角点连线上均匀分布采样点（避开端点），限制每条边采样点数 `min(64, l)`。其余逻辑与经典算法相同。移至流水线末尾（tag 检出后），用于找回上游缺失的亚像素精度。
+- **Criterion:** the active threads in the workgroup (i.e. `C(n, 4)`) sum the four side lengths for each corner quadruple, and a workgroup reduction selects the quadrilateral with the largest perimeter; the winner is then geometrically validated: the cosine of the angle between adjacent edges satisfies `|cos| ≤ 0.9` (about `[25.8°, 154.2°]`), and the length ratio of the two lines connecting the midpoints of opposite edges is `≤ 2`.
 
-## 性能
+5. **Refinement**
+- **refine edges:** sample points are distributed uniformly along the line between corners (avoiding the endpoints), with the number of samples per edge limited to `min(64, l)`. The rest of the logic is the same as the classical algorithm. It is moved to the end of the pipeline (after tag detection) to recover sub-pixel accuracy that is missing upstream.
 
-作者在开发机上记录的整段视频处理吞吐（Vulkan后端）：
+## Performance
+
+Whole-video processing throughput recorded by the author on the development machine (Vulkan backend):
 
 | GPU | 1280 x 720 | 1600 x 1200 |
 | --- | ---: | ---: |
@@ -61,94 +63,93 @@
 | GTX 1060 6 GB | 2445 fps | 1523 fps |
 | RTX 5060 Ti 16 GB | 4125 fps | 2236 fps |
 
-这是作者自测记录，没有标准的测试流程。1600 x 1200 的记录包含去畸变kernel。
+These are the author's own measurements, without a standardized test procedure. The 1600 x 1200 numbers include the undistortion kernel.
 
-RTX 5060 Ti 的数字可能不准确：该显卡为 PCIe 4.0 ×8，而测试平台为 PCIe 3.0（实际运行在 PCIe 3.0 ×8）。
+The RTX 5060 Ti numbers may be inaccurate: that graphics card is PCIe 4.0 ×8, while the test platform is PCIe 3.0 (it actually ran at PCIe 3.0 ×8).
 
-## 运行环境
+## Runtime Environment
 
-| 项目 | 内容 |
+| Item | Details |
 | --- | --- |
-| 操作系统 | Windows（作者开发/测试环境） |
-| Python | 3.11（作者开发环境） |
-| wgpu-py | 0.33.0（可能需要特定版本，见「已知问题」） |
+| OS | Windows (the author's development/testing environment) |
+| Python | 3.11 (the author's development environment) |
+| wgpu-py | 0.33.0 (a specific version may be required; see Known Issues) |
 | numpy |  |
-| opencv-python | 可选，用于生成去畸变查找表 |
-| av | PyAV，用于 demux |
-| libturbojpeg | `libturbojpeg.dll`，用于 JPEG 解码；仓库不包含该 DLL，需要自行提供并确保可被加载 |
+| opencv-python | Optional; used to generate the undistortion lookup table |
+| av | PyAV; used for demuxing |
+| libturbojpeg | `libturbojpeg.dll`, used for JPEG decoding; the repository does not include this DLL, so you must provide it yourself and make sure it can be loaded |
 
-## 限制
+## Limitations
 
-- 双倍坐标上限为 65535，单个描述子长度上限为 65535，单批次槽位上限为 16776960。
-- 检出 tag 超过预设保存容量时将被丢弃。
-- 只支持标准布局的 25h9 / 36h11 家族。
-- 宽高小于 32 像素的连通域被丢弃。
-- 连通域只对暗像素建立，反转极性（黑底白框）的标签不会被检出。
-- 全分辨率运行，不进行 decimate。
-- 不实现位姿估计。
+- The doubled-coordinate limit is 65535, a single descriptor length is limited to 65535, and the number of slots per batch is limited to 16776960.
+- Detected tags are discarded when they exceed the preset save capacity.
+- Only the standard-layout 25h9 / 36h11 families are supported.
+- Connected components whose width or height is less than 32 pixels are discarded.
+- Connected components are built only from dark pixels, so tags with inverted polarity (black background, white border) are not detected.
+- Runs at full resolution without decimation.
+- No pose estimation is implemented.
 
-## 已知问题
-- 大部分参数被硬编码在 shader 内。
+## Known Issues
+- Most parameters are hard-coded in the shaders.
 
-- 依赖 wgpu-py 的实验 API `_experimental_get_mapped_range` 实现直接解码到 staging buffer。
+- Relies on the experimental wgpu-py API `_experimental_get_mapped_range` to decode directly into the staging buffer.
 
-- 解码阶段，每个批次第 0 帧的前 4 个像素用于存储该批次的起始帧号（`PAK_IDX` 的批基准）。
+- During decoding, the first 4 pixels of frame 0 of each batch are used to store the batch's starting frame number (the batch base for `PAK_IDX`).
 
-## 文件格式
+## File Formats
 
-### 输入视频
+### Input Video
 
-容器类型不限（演示使用 `.NUT`），只要视频流是逐帧 JPEG。程序用 PyAV demux，然后把每个 packet 原样交给 libturbojpeg 解码。帧索引只是 demux 的序号，不使用 PTS。
+The container type is unrestricted (the demo uses `.NUT`), as long as the video stream is frame-by-frame JPEG. The program demuxes with PyAV and then hands each packet as-is to libturbojpeg for decoding. The frame index is merely the demux sequence number; PTS is not used.
 
-### 标定文件（可选）
+### Calibration File (Optional)
 
-传入 `--PATH_CALIB_CONF` 即启用 GPU 去畸变。映射表在启动时生成并一次性上传为 `rg32float` 纹理，之后每帧在 GPU 上双线性采样。启用去畸变后，输出角点位于去畸变后的图像坐标系。
+Passing `--PATH_CALIB_CONF` enables GPU undistortion. The mapping table is generated at startup and uploaded once as an `rg32float` texture; every frame is then bilinearly sampled on the GPU. With undistortion enabled, output corners are in the undistorted image coordinate system.
 
-**JSON 字段：**
+**JSON fields:**
 
-- `W` / `H`：标定时的图像尺寸。若输入视频分辨率不同但宽高比一致，`K` 与 `NEW_K` 会按比例缩放；宽高比不一致会直接报错。
-- `K` / `NEW_K`：行主序展开的 3×3 相机矩阵。
-- `D`：畸变系数，长度与类型对应，鱼眼为 4 项。
-- `IS_FISH`：`true` 时使用 `cv2.fisheye.initUndistortRectifyMap`，否则使用 `cv2.initUndistortRectifyMap`。
-- `IS_FLIPLR`：标定数据是否来自镜像图像。该项会覆盖命令行 `--IS_FLIPLR`，并打印提示。
+- `W` / `H`: image size at calibration time. If the input video resolution differs but the aspect ratio is the same, `K` and `NEW_K` are scaled proportionally; a mismatched aspect ratio raises an error.
+- `K` / `NEW_K`: 3×3 camera matrices, row-major flattened.
+- `D`: distortion coefficients; the length depends on the distortion model, with 4 terms for fisheye.
+- `IS_FISH`: when `true`, `cv2.fisheye.initUndistortRectifyMap` is used; otherwise `cv2.initUndistortRectifyMap`.
+- `IS_FLIPLR`: whether the calibration data comes from a mirrored image. This overrides the command-line `--IS_FLIPLR` and prints a notice.
 
-### 输出文件
+### Output File
 
-**头部 16 字节（小端）：**
+**16-byte header (little-endian):**
 
-| 偏移 | 类型 | 字段 | 说明 |
+| Offset | Type | Field | Description |
 | ---: | --- | --- | --- |
-| 0 | `u32` | `MAGIC` | `2509`（tag25h9）或 `3611`（tag36h11） |
-| 4 | `u32` | `CT_TAGS` | 总计检出 tag 数 |
-| 8 | `u32` | `W` | 视频宽 |
-| 12 | `u32` | `H` | 视频高 |
+| 0 | `u32` | `MAGIC` | `2509` (tag25h9) or `3611` (tag36h11) |
+| 4 | `u32` | `CT_TAGS` | Total number of detected tags |
+| 8 | `u32` | `W` | Video width |
+| 12 | `u32` | `H` | Video height |
 
-**每条记录 40 字节：**
+**40 bytes per record:**
 
 ```python
 T_TAG = np.dtype([
-    ('PAK_IDX', '<u4'),         # 帧索引
-    ('TAG_ID',  '<u4'),         # 检出的标签 ID
+    ('PAK_IDX', '<u4'),         # frame index
+    ('TAG_ID',  '<u4'),         # detected tag ID
     ('CORNERS', '<f4', (4, 2))  # A, B, C, D
 ])
 ```
 
-标签坐标系下的角点顺序为：A = 左上、B = 右上、C = 右下、D = 左下，在图像上按顺时针排列。
+The corner order in tag coordinates is: A = top-left, B = top-right, C = bottom-right, D = bottom-left, arranged clockwise in the image.
 
-一个连通域对应一个四边形，画面中重复的标签 ID 按原样记录。
+One connected component corresponds to one quadrilateral; duplicate tag IDs in the image are recorded as-is.
 
-### 标签 LUT 文件
+### Tag LUT Files
 
-- 原始图像来自 [AprilRobotics/apriltag-imgs](https://github.com/AprilRobotics/apriltag-imgs)，将原始图像定义为 0 旋转。
-- 按行优先、低位优先取 payload 像素（25 bit 或 36 bit），padding 到 32 位或 64 位。
-- `LUT_25H9_ROT4.bin`：35 个 tag × 4 个逆时针旋转变体（0°、90°、180°、270°），每个 tag 的 4 个变体打包为一个 `vec4u`。
-- `LUT_36H11_NONROT.bin`：587 个 tag 的非旋转原码，每个 tag 占 2 × `u32`（36 bit）。
+- The original images come from [AprilRobotics/apriltag-imgs](https://github.com/AprilRobotics/apriltag-imgs), with the unrotated original image defined as rotation 0.
+- Payload pixels (25 or 36 bits) are taken in row-major, least-significant-bit-first order and padded to 32 or 64 bits.
+- `LUT_25H9_ROT4.bin`: 35 tags × 4 counter-clockwise rotation variants (0°, 90°, 180°, 270°), with the 4 variants of each tag packed into one `vec4u`.
+- `LUT_36H11_NONROT.bin`: non-rotated raw codes of 587 tags; each tag occupies 2 × `u32` (36 bits).
 
-## 参考与致谢
+## References and Acknowledgments
 
-本项目的部分算法来自 / 受以下工作启发：
+Parts of this project's algorithms come from, or are inspired by, the following work:
 
-- **AprilTag**：[AprilRobotics/apriltag](https://github.com/AprilRobotics/apriltag)
-- **轮廓描述子**：[Realtime-GPU-Contour-Curves-from-3D-Mesh](https://github.com/JiangWZW/Realtime-GPU-Contour-Curves-from-3D-Mesh)、[リアルタイムベクトルストローク⽣成⼿法
-StrokeGen を徹底解剖 CEDEC2024](https://www.siliconstudio.co.jp/wp-content/uploads/2026/08/CEDEC2024_StrokeGen_submit.pdf)。本项目早期采用该工作提到的 “并行 potrace” 算法（见 `CODE/DRAFT/`），受其轮廓表示形式启发而设计了轮廓描述子。
-- **连通域**：来自 [Team766/apriltags_cuda](https://github.com/Team766/apriltags_cuda) 中的 `labeling_allegretti_2019_BKE` 算法。
+- **AprilTag**: [AprilRobotics/apriltag](https://github.com/AprilRobotics/apriltag)
+- **Contour descriptor**: [Realtime-GPU-Contour-Curves-from-3D-Mesh](https://github.com/JiangWZW/Realtime-GPU-Contour-Curves-from-3D-Mesh), [リアルタイムベクトルストローク⽣成⼿法 StrokeGen を徹底解剖 CEDEC2024](https://www.siliconstudio.co.jp/wp-content/uploads/2026/08/CEDEC2024_StrokeGen_submit.pdf). An earlier stage of this project adopted the "parallel potrace" algorithm mentioned in that work (see `CODE/DRAFT/`), and the contour descriptor was designed with inspiration from its contour representation.
+- **Connected components**: the `labeling_allegretti_2019_BKE` algorithm from [Team766/apriltags_cuda](https://github.com/Team766/apriltags_cuda).
