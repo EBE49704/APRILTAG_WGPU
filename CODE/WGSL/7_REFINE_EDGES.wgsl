@@ -39,6 +39,15 @@ struct T_MOMENT {
 
 const ZERO_MOMENT = T_MOMENT(); // 构造器留空表示零值初始化
 
+// 边缘有效性校验（黑方块边缘先验）：这条边从一端到另一端都必须存在黑→白跃变。
+// 实测标定（HI2_LONG / tag25h9，201 个真实四边形 vs 12 个虚假 ID 四边形）：
+//   真实标签 N/TASK：仅 1/201 低于 1.0（0.90），其余全为 1.000
+//   虚假 ID  N/TASK：0.675 ~ 0.969，12/12 全部 < 1.0
+// 该判据对运动模糊免疫（模糊削弱梯度幅度，但不会让跃变消失）。作为对照，
+// 直线拟合残差对模糊敏感：真实标签残差 p50 0.279 / p95 0.738 px，
+// 与虚假 ID 的 0.878 ~ 1.286 px 尾部重叠，故本实现不采用。
+const MIN_VALID_RATIO = 0.95f; // 有效采样点下限（占 TASK 的比例）
+
 var<workgroup> SHM_PT_A: vec2f;
 var<workgroup> SHM_PT_B: vec2f;
 var<workgroup> SHM_DIR: vec2f;
@@ -128,7 +137,7 @@ fn REFINE_EDGES(
         var SUM_W = 0f;
         var SUM_OFFSET = 0f;
         // 正负2像素邻域，步长0.25
-        // 大尺度标签的候选角点容易偏移，大的搜索窗口有助于解决此问题
+        // 不要随意改动窗口大小，大窗口会导致VAILD剔除策略放宽。
         for (var i = 0u; i < 17u; i += 1u) {
             let OFFSET = (f32(i) * 0.25f) - 2f; 
             let PT_W = (CCW90 * (OFFSET + 0.25f)) + BASE;
@@ -180,6 +189,16 @@ fn REFINE_EDGES(
     // 计算协方差
     if (lid == 0u) {
         let M = SHM_MOMENT[0u];
+
+        // ---- 边缘有效性校验：这条边必须全程存在黑→白跃变 ----
+        // 有效点过少说明 ±2 像素窗口内找不到足够的黑→白跃变：真实标签的外圈白边
+        // 保证跃变一定存在，而落在布料/背景纹理上的假四边形必然出现缺失。
+        // 该判据同时覆盖 N==0（原逻辑要留到 INTERSECT_EDGES 才拦）与 N<=2
+        // （任意 2~3 个点必可完美拟合出直线，残差恒为 0，无法用拟合质量判别）。
+        if (M.N < f32(SHM_TASK) * MIN_VALID_RATIO) {
+            BUF_BBOX_META[BBOX_ID].IMGIDX.x &= 0x7FFFFFFFu; // 置为无效
+            return;
+        }
 
         // N 倍协方差；整体乘以正因子不改变 (A, B) 的方向，故无需除 N
         let CXX = M.MXX * M.N - M.MX * M.MX;
