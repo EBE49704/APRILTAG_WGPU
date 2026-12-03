@@ -34,19 +34,23 @@ struct T_MOMENT {
     MXX: f32,
     MXY: f32,
     MYY: f32,
-    N: f32
+    N: f32,
+    // 逐 lane 的幅度积分 Σ max(DIFF,0)，累加后除以 TASK 得到"逐边平均阶跃"
+    AMP: f32
 }
 
 const ZERO_MOMENT = T_MOMENT(); // 构造器留空表示零值初始化
 
-// 边缘有效性校验（黑方块边缘先验）：这条边从一端到另一端都必须存在黑→白跃变。
-// 实测标定（HI2_LONG / tag25h9，201 个真实四边形 vs 12 个虚假 ID 四边形）：
-//   真实标签 N/TASK：仅 1/201 低于 1.0（0.90），其余全为 1.000
-//   虚假 ID  N/TASK：0.675 ~ 0.969，12/12 全部 < 1.0
-// 该判据对运动模糊免疫（模糊削弱梯度幅度，但不会让跃变消失）。作为对照，
-// 直线拟合残差对模糊敏感：真实标签残差 p50 0.279 / p95 0.738 px，
-// 与虚假 ID 的 0.878 ~ 1.286 px 尾部重叠，故本实现不采用。
-const MIN_VALID_RATIO = 0.95f; // 有效采样点下限（占 TASK 的比例）
+// 边可信度校验：用"一次统计量"衡量这条边是否真有黑→白阶跃。
+// AMP = Σ max(DIFF,0) 是逐 lane 的幅度积分，≈ 2×阶跃高度；它不随窗口加宽而膨胀
+// （零均值噪声在求和中相消），而二次统计量 SUM_W = Σ DIFF² 会把噪声能量也累加，
+// 窗口越宽噪声底越高 —— 这正是旧判据 SUM_W > 0 在大窗口下失效、必须限定 ±2 的原因。
+// 实测标定（HI2_LONG / tag25h9，±4 窗口，逐边取四边最小）：
+//   虚假 ID 12 条 max 0.099；正常真实 p5 0.389 / min 0.225；
+//   被旧判据剔除的真实标签 p5 0.128。
+// 0.12 ≈ 2×(15/255)，与二值化器的 LOW_CONTRAST_THR 对齐：
+// 对比度连二值化门限都不到的边，亚像素拟合没有意义。
+const MIN_EDGE_STEP = 0.12f; // 逐边平均阶跃下限（归一化灰度）
 
 var<workgroup> SHM_PT_A: vec2f;
 var<workgroup> SHM_PT_B: vec2f;
@@ -136,10 +140,12 @@ fn REFINE_EDGES(
 
         var SUM_W = 0f;
         var SUM_OFFSET = 0f;
-        // 正负2像素邻域，步长0.25
-        // 不要随意改动窗口大小，大窗口会导致VAILD剔除策略放宽。
-        for (var i = 0u; i < 17u; i += 1u) {
-            let OFFSET = (f32(i) * 0.25f) - 2f; 
+        var SUM_AMP = 0f;
+        // 正负4像素邻域，步长0.25
+        // 判据已改为幅度型（MIN_EDGE_STEP），对窗口宽度近似不变，
+        // 因此窗口可按初始角点误差的需要放宽（例如 ±4），不会再连带放宽剔除策略。
+        for (var i = 0u; i < 33u; i += 1u) {
+            let OFFSET = (f32(i) * 0.25f) - 4f; 
             let PT_W = (CCW90 * (OFFSET + 0.25f)) + BASE;
             let PT_B = (CCW90 * (OFFSET - 0.25f)) + BASE;
 
@@ -150,10 +156,12 @@ fn REFINE_EDGES(
                 textureSampleLevel(TEX_UNDIST, smp, (PT_B + vec2f(0.5f)) * params.INV_SIZE, LAYER, 0f)
             )[LANE_IDX];
 
-            let W = select(DIFF * DIFF, 0f, DIFF <= 0f); // 限制梯度方向
+            let DP = max(DIFF, 0f); // 限制梯度方向
+            let W = DP * DP;
 
             SUM_W += W;
             SUM_OFFSET += OFFSET * W;
+            SUM_AMP += DP; // 一次统计量：幅度积分
         }
 
         let VAILD = SUM_W > 0f;
@@ -167,7 +175,8 @@ fn REFINE_EDGES(
             P.x * P.x,
             P.x * P.y,
             P.y * P.y,
-            f32(VAILD)
+            f32(VAILD),
+            SUM_AMP
         );
     }
 
@@ -190,12 +199,13 @@ fn REFINE_EDGES(
     if (lid == 0u) {
         let M = SHM_MOMENT[0u];
 
-        // ---- 边缘有效性校验：这条边必须全程存在黑→白跃变 ----
-        // 有效点过少说明 ±2 像素窗口内找不到足够的黑→白跃变：真实标签的外圈白边
-        // 保证跃变一定存在，而落在布料/背景纹理上的假四边形必然出现缺失。
-        // 该判据同时覆盖 N==0（原逻辑要留到 INTERSECT_EDGES 才拦）与 N<=2
+        // ---- 边可信度校验：这条边的平均阶跃必须够强 ----
+        // AMP 只累加正梯度，落在布料/背景纹理上的假四边形幅度极低；
+        // 真实标签的外圈白边保证每条边都存在真实阶跃。
+        // 该判据对窗口宽度近似不变，故采样窗可按初始角点误差放宽而不损失剔除能力。
+        // 同时覆盖 N==0（原逻辑要留到 INTERSECT_EDGES 才拦）与 N<=2
         // （任意 2~3 个点必可完美拟合出直线，残差恒为 0，无法用拟合质量判别）。
-        if (M.N < f32(SHM_TASK) * MIN_VALID_RATIO) {
+        if (M.AMP < f32(SHM_TASK) * MIN_EDGE_STEP) {
             BUF_BBOX_META[BBOX_ID].IMGIDX.x &= 0x7FFFFFFFu; // 置为无效
             return;
         }
@@ -328,6 +338,7 @@ fn ADD_MOMENT(a: T_MOMENT, b: T_MOMENT) -> T_MOMENT {
         a.MXX + b.MXX,
         a.MXY + b.MXY,
         a.MYY + b.MYY,
-        a.N + b.N
+        a.N + b.N,
+        a.AMP + b.AMP
     );
 }
